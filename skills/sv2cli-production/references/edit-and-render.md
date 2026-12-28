@@ -1,33 +1,47 @@
-# 编辑与实际渲染
+# 编辑和渲染
 
-优先使用 CLI 的稳定编辑路径，不直接改裸 JSON。recipe 顶层未知字段会被拒绝，`recipe-schema` 给出每种操作的必填/可选字段。版本相关的原生字段仍需依据实际 SVP 样本。
-
-```sh
-sv2cli inspect song.svp
-sv2cli validate song.svp
-sv2cli edit song.svp --recipe recipe.json --score-lock --in-place --dry-run
-sv2cli edit song.svp --recipe recipe.json --score-lock --in-place
-```
-
-原位写入自动创建 `song.svp.<timestamp>.bak`。`voice/mixer/repair/edit` 支持原位写入；`-o song.svp --force` 也允许覆盖。源工程执行期间被其他程序修改会拒绝覆盖。用户要求另存时使用新路径。
-
-覆盖不放松谱面约束。只改音色/混音时保持 score-lock，改谱面时值需要 allow-score-changes。受控 JSON Patch 使用 test 检查版本/原值，仍受验证和谱面锁约束。
-
-voice 的名称匹配是精确的。`voices` 缓存目录不是安装或激活证明；从原工程/安装信息核对 name/backendType/version/language/phoneset，必要时实际渲染三音符探针。默认数据库参数不是跨声库通用答案。对 vocalModeParams、phonemes、effects 和特殊 note attributes，不臆造原生结构。
-
-`paramToneShift` 为 cents，不是 MIDI 转调。改变 gender/tension/loudness 可以影响表现，但不是“变成另一个歌手”的保证。换库核对 Mandarin/xsampa、Japanese/romaji，避免只改显示名称。
-
-## 保留认可的音色，再局部处理气泡音
-
-用户认可整体音色、只担心气泡音或沙哑时，先保存该版的实际音频、源工程、声库身份、各引用 voice/Vocal Mode、表达曲线与混音/效果配置及哈希，作为任务内音色基准。将“整体音色认可”和“低音/句尾的气泡音尚待优化”分开记录，不因为局部问题全曲换库、转调或反复改所有声部的 Gender。保存旧版是音色参考，不等于旧版谱面/时序也通过验收。
-
-定位到同一干声片段，排除削波、编码和混音掩蔽，再检查低音区、气声、张力、音色变形与 Vocal Mode。参数作用方向从实际版本/文档核实。音色处理不自动改音符八度、歌词或时值。调整表达时保留无关曲线。自然低频周期、粗糙声、齿音和削波。
-
-有依据地做局部或单声部候选，与认可基准按相同时间段、相近响度比较，检查起音/连唱是否退化。程序可验证参数写入、保谱和波形，不能证明“气泡音已经消除”或“比原版更好听”；需要实际试听才记录听感接受。合排要同步使用更新的目标声部，旧声部和认可版本保留。
+## 只改指定的内容
 
 ```sh
-sv2cli render song.svp --track '#1' -o lead.wav --warmup 30 --attempts 1 --timeout 1800
-sv2cli render song.svp --stems -o stems --bit-depth 24
+sv2cli validate song.svp --select valid
+sv2cli recipe-schema --op voice.set --compact
+sv2cli edit song.svp --recipe mix.json --score-lock --dry-run -o take.svp
+sv2cli edit song.svp --recipe mix.json --score-lock -o take.svp --select output
+sv2cli diff song.svp take.svp --summary
 ```
 
-原生宿主按整数采样时钟单次渲染，禁止重渲染收敛或自动回退旧宿主。有声文件不等于验收通过；检查所有音符活动、谱面活动区间的异常静音、实际起音和格式。插件回读核对谱面及显式表达/音高曲线/效果参数，仍不证明目标听感。需要真实试听的需求应制作短 A/B，区分可程序化检查与听审。
+`mix.json` 是操作数组。先确认轨名，避免省略 `tracks` 后改到全部声部。
+
+```json
+[{"op":"voice.set","tracks":["B"],"values":{"paramGender":0.12}}]
+```
+
+保留旋律、节奏和歌词时用 `--score-lock`。改歌词、音素、起点或时值时用 `--allow-score-changes`，核对差异是否局限在目标音。重复组先查 `referenceID` 和 `uuid`，单次修改用 `references` 和 `uuids` 选择。原位保存用 `--in-place`，返回 `backup` 和 `output`。源文件在编辑期间发生变化时，重新读入并检查冲突。
+
+## 换库与局部音色
+
+`voices` 列出的缓存只能帮忙找声库。核对实际数据库名称、版本、语言、音素集和组覆盖设置。换库后检查旧组是否仍引用原声库。`paramToneShift` 的单位为音分。调整共鸣、张力和气声时保留用户已选定的旋律和音高。
+
+用户认可整体音色、只想处理一句里的气泡音时，保留认可的工程和音频作 A 版。核对低音区、句尾、声库模式、削波和混音掩蔽。只改相关轨和乐句，导出 B 版，在同一时段、相近响度下复听。记下气泡音、咬字和连唱各有什么变化。定稿时让合排使用同一版声部。
+
+## 一次渲染或连续试听
+
+```sh
+sv2cli preflight take.svp --select valid,overlapCount,shortNotes
+sv2cli render take.svp --track B -o bass.wav --summary
+```
+
+单次直接渲染。反复调声或导出多个声部时，先 `sv2cli worker status`。若显示 `stopped`，可以在本次任务内管理会话。
+
+```sh
+sv2cli worker start
+sv2cli render a.svp --track B -o bass-a.wav --summary
+sv2cli render b.svp --track B -o bass-b.wav --summary
+sv2cli worker stop
+```
+
+用清理步骤保证出错也能关闭自己开的会话。已有会话按配置复用，若需要独立运行用 `render --cold`。遇到 `worker_busy` 先看任务状态。一个配置同一时间接受一个请求。
+
+`workerPID` 和 `workerReused` 说明进程复用情况。每次任务重新建处理器、设置播放头、预热和回读谱面，避免旧播放状态影响新起音。默认预热 15 秒。`render` 处理完整工程时间轴，查谱的 `--start/--end` 不能用来裁渲染范围。
+
+每个确定的输入和配置执行一次渲染。失败时保留原始 WAV 和日志，查明原因后再开始新任务。短样、正式版、修改后复听分别保存。验收看[交付与续跑](delivery.md)和[起音测量](timing-and-expression.md)。

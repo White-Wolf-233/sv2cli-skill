@@ -42,9 +42,9 @@ python scripts/motif_distance.py score.json --interval "2 2 -2"
 - 相邻两次出现间隔 < 2 拍视为密集叠用，需要有意图（如高潮堆叠）。
 - 动机完全消失超过 16 小节，再出现时建议标注 `recapitulation`。
 
-## 强制记录规则
+## 全曲动机分析
 
-Agent 在处理全曲时必须：
+需要追踪动机时，按以下步骤记录。查谱、调声、混音或单纯导出已有工程可以跳过这部分。
 
 1. 对每个核心动机，在 motif-log.json 中记录**全曲出现次数**（`occurrences` 长度）。
 2. 每次出现都填写 `treatment` 和 `distance_from_prev_q`。

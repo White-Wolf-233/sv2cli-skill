@@ -1,3 +1,4 @@
 interface:
-  display_name: "SV2 工程制作与时序校验"
-  short_description: "Edit and render SV2 projects with measured timing checks"
+  display_name: "SynthV 工程制作"
+  short_description: "用 sv2cli 查歌词和音素、调声、检查起音并导出合唱分轨"
+  default_prompt: "用 $sv2cli-production 检查指定声部的读音，保留原谱并导出人声。"
